@@ -33,6 +33,7 @@ use crate::games::washoi::agents::player::look::{self as looking, Look};
 use crate::games::washoi::agents::player::movement::chase::Chase;
 use crate::games::washoi::agents::player::movement::escape::Escape;
 use crate::games::washoi::agents::player::movement::highground::{self, HighGround};
+use crate::games::washoi::agents::player::movement::range;
 use crate::games::washoi::agents::player::movement::strafe::{self, Body, CombatMovement};
 use crate::games::washoi::agents::player::movement::territory::Territory;
 use crate::games::washoi::agents::player::navigation::{
@@ -1677,14 +1678,23 @@ impl BotPlayer {
                 (x, z)
             }
             _ => {
-                self.mover = if self.moves.dodging(world.tick) {
+                let dodging = self.moves.dodging(world.tick);
+                self.mover = if dodging {
                     "dodge"
                 } else if held {
                     "order_strafe"
                 } else {
                     "strafe"
                 };
-                (x + side * yaw.cos(), z - side * yaw.sin())
+                // In a plain strafe with the enemy in sight, the range the
+                // weapon out wants (`range::keep`).
+                let (rx, rz) = if dodging || held || !fight.in_sight {
+                    (0.0, 0.0)
+                } else {
+                    let target = [fight.target.x, fight.target.y, fight.target.z];
+                    range::keep(sight, origin, target, self.combat.weapon())
+                };
+                (x + side * yaw.cos() + rx, z - side * yaw.sin() + rz)
             }
         };
         let length = x.hypot(z);
