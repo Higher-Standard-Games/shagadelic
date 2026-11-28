@@ -2392,6 +2392,9 @@ impl BotPlayer {
         let Some(enemy) = self.combat.tracked() else {
             return false;
         };
+        if self.blade_only_out_of_reach(world) {
+            return true;
+        }
         if !self.strategist.stance().fade
             || self
                 .match_read
@@ -2554,6 +2557,37 @@ impl BotPlayer {
         self.outgoing.extend(self.chat.poll(now));
     }
 
+    /// With no gun to fire, an enemy beyond lunge range is no fight: the
+    /// bot keeps on to its goal, a gun first (`item_value`). This departs
+    /// from TypeScript, whose blade fight rushes in from any range. In the
+    /// user's live Duel (2026-11-28), 23 of the bot's 32 first fights were
+    /// with the blade against rockets at 500 to 900.
+    fn blade_only_out_of_reach(&self, world: &Observation) -> bool {
+        let (weapons, ammo) = self.combat.inventory();
+        let me = Me {
+            position: super::super::Vec3::new(0.0, 0.0, 0.0),
+            health: 0,
+            armor: 0,
+            weapons,
+            ammo,
+        };
+        if me.armed() {
+            return false;
+        }
+        let (Some(fight), Some(position)) = (
+            self.engagement,
+            world.body(&self.entity_id).and_then(|body| body.position),
+        ) else {
+            return false;
+        };
+        let target = fight.target;
+        let distance = ((position.x - target.x).powi(2)
+            + (position.y - target.y).powi(2)
+            + (position.z - target.z).powi(2))
+        .sqrt();
+        distance > lunge::LUNGE_MAX_DISTANCE
+    }
+
     /// `BotRoam.retreat` while the enemy is in sight: walk to the escape
     /// point. Out of sight, or with nowhere hidden, the route's walk to the
     /// arbiter's goal stands.
@@ -2568,7 +2602,9 @@ impl BotPlayer {
         let Some(navigation) = self.navigation.clone() else {
             return;
         };
-        if !fight.in_sight {
+        // Out of sight, or with only the blade on the way to a gun, the
+        // route's walk to the goal stands.
+        if !fight.in_sight || self.blade_only_out_of_reach(world) {
             self.escape.reset();
             return;
         }

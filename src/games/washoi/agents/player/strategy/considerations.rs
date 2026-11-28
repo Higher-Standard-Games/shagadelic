@@ -61,6 +61,15 @@ impl Me<'_> {
             .find(|(id, _)| id == weapon)
             .map(|(_, ammo)| *ammo)
     }
+
+    /// Owns a gun with rounds to fire, or its weapons are unknown. Unknown
+    /// ammo counts as loaded, as in TypeScript.
+    pub(in crate::games::washoi) fn armed(&self) -> bool {
+        self.weapons.is_empty()
+            || self.weapons.iter().any(|weapon| {
+                weapon != MELEE_WEAPON && self.held(weapon).is_none_or(|ammo| ammo >= MIN_ROUNDS)
+            })
+    }
 }
 
 /// What the bot perceives of the match around it.
@@ -178,6 +187,17 @@ const MELEE_WEAPON: &str = "blade";
 /// A new weapon's value by guns already owned: 0, 1, 2, then 3 or more.
 const EXTRA_WEAPON_SCALE: [f64; 4] = [1.0, 1.0, 0.5, 0.3];
 const AMMO_UNOWNED_WEAPON_SCALE: f64 = 0.1;
+/// With no gun that can fire, a gun's shortfall from full value is cut to
+/// this share, and armor and health that isn't urgent count at this share:
+/// a bot with only the blade arms first. This departs from TypeScript
+/// `ItemValue.ts`, which values a first gun as any other item. In the
+/// user's live Duel (2026-11-28), the bot spent half its life without a gun,
+/// going for armor or Mega Health from its spawn while the user farmed it.
+const UNARMED_GUN_SHORTFALL: f64 = 0.4;
+const UNARMED_STACK_SCALE: f64 = 0.5;
+/// `StateMachineBrain._territoryPoint`: a gun with fewer rounds is as good
+/// as empty.
+const MIN_ROUNDS: f64 = 3.0;
 
 /// `ItemValue`: what this bot gains from the item now, computed from the
 /// grant rules, so overcap waste scores nothing. Major items take the
@@ -187,10 +207,23 @@ pub(in crate::games::washoi) fn item_value(context: &Context) -> f64 {
         return 0.0;
     };
     let value = raw_item_value(pickup, context.me);
-    if pickup.is_major() {
+    let value = if pickup.is_major() {
         major_item_value(value, context.weights.major_item_bias)
     } else {
         value
+    };
+    if context.me.armed() {
+        return value;
+    }
+    match pickup.kind {
+        PickupKind::Weapon if pickup.item.0 != MELEE_WEAPON => {
+            1.0 - (1.0 - value) * UNARMED_GUN_SHORTFALL
+        }
+        PickupKind::Armor => value * UNARMED_STACK_SCALE,
+        PickupKind::Health if f64::from(context.me.health) >= HEALTH_URGENCY_THRESHOLD => {
+            value * UNARMED_STACK_SCALE
+        }
+        _ => value,
     }
 }
 
@@ -514,6 +547,43 @@ pub(in crate::games::washoi) mod tests {
         assert!(first > 0.5);
         assert!((ammo_owned - 0.5).abs() < 1e-9);
         assert!((ammo_unowned - 0.05).abs() < 1e-9);
+    }
+
+    #[test]
+    fn with_only_the_blade_a_gun_outranks_armor_and_health() {
+        let rl = pickup(0, PickupKind::Weapon, "rlauncher");
+        let mega = pickup(1, PickupKind::Health, "mega");
+        let red = pickup(2, PickupKind::Armor, "ra");
+        let duel = weights::MatchContext {
+            gametype: "duel".into(),
+            ..Default::default()
+        }
+        .weights("");
+        let blade = [String::from("blade")];
+        let dry = [String::from("blade"), String::from("rlauncher")];
+        let empty = [(String::from("rlauncher"), 1.0)];
+        let loaded = [(String::from("rlauncher"), 10.0)];
+        let value = |goal, weapons, ammo, health| {
+            item_value(&context(
+                goal,
+                Me {
+                    weapons,
+                    ammo,
+                    ..me(health, 0)
+                },
+                duel,
+            ))
+        };
+        for (weapons, ammo) in [(&blade[..], &[][..]), (&dry[..], &empty[..])] {
+            assert!(value(&rl, weapons, ammo, 100) > value(&red, weapons, ammo, 100));
+            assert!(value(&rl, weapons, ammo, 100) > value(&mega, weapons, ammo, 100));
+        }
+        // Armed, red armor comes first again; dying, health keeps its pull.
+        assert!(value(&red, &dry, &loaded, 100) > value(&red, &blade, &[], 100));
+        assert_eq!(
+            value(&mega, &blade, &[], 20),
+            value(&mega, &dry, &loaded, 20)
+        );
     }
 
     #[test]
