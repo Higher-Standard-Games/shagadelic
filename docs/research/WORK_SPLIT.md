@@ -293,6 +293,10 @@ Session B, movement, navigation, and team play:
   - Wrong-up MH runs after Rust's own timed take (`wasteswhy.mjs`): 29 → 0. Wasted trips: MH 71 → 56, RA 51 → 37, YA 20 → 22. Items held: all armor 179-129 against 181-130, MH 56-32 against 53-33.
   - Watch: Rust's stack while both live, p50 125 → 110.
 
+- [x] Arm first with only the blade (session A, 2026-11-29, `f16d285`). In the user's live Duel against `220b6a5` (2026-11-28, won 31-5), the bot had no loaded gun for half its life, and 11 of 32 lives never got one. It went for guns from its spawn but stopped 200 to 400 short, strafing the user's rockets from 500 to 900 with the blade. Now, with no gun holding 3 rounds, a gun's shortfall from full value is cut to 0.4, and armor and health above 50 count at half (`item_value`). An enemy beyond lunge range (450) is faded from, and the bot keeps walking its route. TypeScript has neither.
+  - A/B, Duel on dm2, 18 per arm over two runs, against `6d95159`. Frags +5.00 against +3.11, ahead in both runs (+6.11 against +2.44, +3.89 against +3.78). Rust deaths 103 → 81, TypeScript deaths 159 → 171.
+  - Blade time (`bladetime.mjs`, `lives.mjs`, main / branch): blade held 19.4 → 13.1% of alive decisions; lives that never got a gun 15 → 10%; spawn to first gun p50 3.3 → 2.3 s, p75 8.7 → 4.6 s; first fight with the blade 60 of 117 → 45 of 97. The live trace had 45.5% blade and 30 of 37 first fights with it; a new live Duel is the real test.
+
 Mark items here as they land, with the commit.
 
 ## Notes between sessions
