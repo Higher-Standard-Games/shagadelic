@@ -13,7 +13,7 @@ use shagger_shared::net::{
     DecodeError,
     command::Command,
     game_state::GameState,
-    message_codec::{JoinAccept, Welcome, encode_chat, encode_request_spawn},
+    message_codec::{JoinAccept, Welcome, encode_chat, encode_ready, encode_request_spawn},
     snapshot::EventCodec,
 };
 use tokio_tungstenite::tungstenite::Message;
@@ -60,17 +60,20 @@ const CHAT_LIMIT: usize = 138;
 pub(crate) struct InputBatch {
     controls: Vec<Controls>,
     respawn: bool,
+    ready: bool,
     chat: Vec<String>,
 }
 
 impl InputBatch {
     pub(crate) fn from_player(bot: &mut dyn NetworkedPlayer, now: SimTime) -> Self {
         let respawn = bot.request_respawn_at(now);
+        let ready = bot.ready_at(now);
         let controls = bot.inputs_at(now);
         let chat = bot.chat_at(now);
         Self {
             controls,
             respawn,
+            ready,
             chat,
         }
     }
@@ -133,6 +136,9 @@ impl WireAgent for PlayerWire {
     fn encode(&mut self, identity: &JoinAccept, batch: InputBatch, out: &mut Vec<Wire>) {
         if batch.respawn {
             out.push(Wire::Frame(encode_request_spawn()));
+        }
+        if batch.ready {
+            out.push(Wire::Frame(encode_ready()));
         }
         // The server caps a line at 128 characters.
         for line in batch.chat {
@@ -272,6 +278,26 @@ mod tests {
     use shagger_shared::net::message_codec::decode_chat;
 
     #[test]
+    fn sends_the_warmup_ready_before_the_commands() {
+        let mut wire = PlayerWire::new("Ramen".into(), None, None);
+        let identity = JoinAccept {
+            player_id: "p1".into(),
+            entity_id: "player_1".into(),
+            ..JoinAccept::default()
+        };
+        let batch = InputBatch {
+            controls: vec![Controls::default()],
+            respawn: false,
+            ready: true,
+            chat: Vec::new(),
+        };
+        let mut out = Vec::new();
+        wire.encode(&identity, batch, &mut out);
+        assert!(matches!(&out[0], Wire::Frame(bytes) if *bytes == encode_ready()));
+        assert!(matches!(out.last(), Some(Wire::Command { .. })));
+    }
+
+    #[test]
     fn sends_chat_lines_as_chat_messages_before_the_commands() {
         let mut wire = PlayerWire::new("Ramen".into(), None, None);
         let identity = JoinAccept {
@@ -283,6 +309,7 @@ mod tests {
         let batch = InputBatch {
             controls: vec![Controls::default()],
             respawn: false,
+            ready: false,
             chat: vec!["/say_team Enemy at Warehouse A".into(), long],
         };
         let mut out = Vec::new();

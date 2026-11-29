@@ -172,6 +172,11 @@ const MAX_BURST: u64 = 4;
 const MAX_DEBT: u64 = 25;
 const MAX_OBSERVATION_AGE: Duration = Duration::from_millis(500);
 const RESPAWN_DELAY: Duration = Duration::from_millis(2500);
+/// `MatchPhase.Warmup`.
+const WARMUP_PHASE: u8 = 0;
+/// A bot readies up this long into warmup, plus up to `READY_SPREAD`.
+const READY_DELAY: Duration = Duration::from_secs(2);
+const READY_SPREAD_MS: f64 = 3000.0;
 /// Events kept for the next decision. A burst beyond this drops the oldest,
 /// counted in `dropped_events`.
 const MAX_PENDING_EVENTS: usize = 4096;
@@ -196,6 +201,9 @@ pub struct BotPlayer {
     pending: VecDeque<(u32, SnapshotEvent)>,
     dropped_events: u64,
     respawn_at: Option<SimTime>,
+    /// When to ready up in this warmup, and whether it has.
+    ready_at: Option<SimTime>,
+    readied: bool,
     own_entity_present: bool,
     last_snapshot: Option<SimTime>,
     started: Option<SimTime>,
@@ -385,6 +393,8 @@ impl BotPlayer {
             pending: VecDeque::new(),
             dropped_events: 0,
             respawn_at: None,
+            ready_at: None,
+            readied: false,
             own_entity_present: false,
             last_snapshot: None,
             started: None,
@@ -1814,6 +1824,7 @@ impl BotPlayer {
                     if next.restores_items_after(before) {
                         self.match_started = true;
                     }
+                    self.schedule_ready(next.phase, now);
                     self.match_context = Some(next);
                 }
                 _ => {}
@@ -2924,6 +2935,31 @@ impl BotPlayer {
         false
     }
 
+    /// Whether to tell the server now that the bot is ready to start, in
+    /// warmup. This departs from TypeScript: `GametypeController.onPlayerReady`
+    /// readies the server's own bots after a human does, but a bot admitted
+    /// through the lobby is a client, which must ready itself like a person.
+    /// It does so 2 to 5 s into each warmup, once.
+    pub fn ready_at(&mut self, now: SimTime) -> bool {
+        if self.has_fresh_snapshot(now) && self.ready_at.is_some_and(|at| now >= at) {
+            self.ready_at = None;
+            self.readied = true;
+            return true;
+        }
+        false
+    }
+
+    fn schedule_ready(&mut self, phase: u8, now: SimTime) {
+        if phase != WARMUP_PHASE {
+            self.ready_at = None;
+            self.readied = false;
+        } else if !self.readied && self.ready_at.is_none() {
+            let spread = Random::for_bot(&format!("{}/ready", self.entity_id)).next();
+            self.ready_at =
+                Some(now + READY_DELAY + Duration::from_millis((spread * READY_SPREAD_MS) as u64));
+        }
+    }
+
     fn has_fresh_snapshot(&self, now: SimTime) -> bool {
         self.last_snapshot
             .is_some_and(|at| now - at <= MAX_OBSERVATION_AGE)
@@ -3135,6 +3171,10 @@ impl NetworkedPlayer for BotPlayer {
     fn chat_at(&mut self, now: SimTime) -> Vec<String> {
         BotPlayer::chat_at(self, now)
     }
+
+    fn ready_at(&mut self, now: SimTime) -> bool {
+        BotPlayer::ready_at(self, now)
+    }
 }
 
 /// A pickup as item perception knows it.
@@ -3285,6 +3325,26 @@ mod tests {
         assert!(took_beside(&pickups, at, vitals(80, 30), vitals(100, 35)).is_empty());
         // Nothing felt without vitals from the update before, as after a death.
         assert!(took_beside(&pickups, at, OwnVitals::default(), vitals(180, 100)).is_empty());
+    }
+
+    #[test]
+    fn readies_once_two_to_five_seconds_into_each_warmup() {
+        let mut bot = BotPlayer::new("bot".into());
+        let at = |ms: u64| SimTime::ZERO + Duration::from_millis(ms);
+        let mut ready_times = Vec::new();
+        for ms in (0..14_000).step_by(100) {
+            let now = at(ms);
+            bot.last_snapshot = Some(now);
+            // Warmup, the match from 6 s, then a second warmup from 8 s.
+            let phase = if (6_000..8_000).contains(&ms) { 2 } else { 0 };
+            bot.schedule_ready(phase, now);
+            if bot.ready_at(now) {
+                ready_times.push(ms);
+            }
+        }
+        assert_eq!(ready_times.len(), 2, "{ready_times:?}");
+        assert!((2_000..=5_000).contains(&ready_times[0]));
+        assert!((10_000..=13_000).contains(&ready_times[1]));
     }
 
     #[test]

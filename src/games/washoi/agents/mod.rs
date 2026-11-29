@@ -24,4 +24,8 @@ pub trait NetworkedPlayer: Agent {
     fn chat_at(&mut self, _now: SimTime) -> Vec<String> {
         Vec::new()
     }
+    /// Whether to send the warmup ready now.
+    fn ready_at(&mut self, _now: SimTime) -> bool {
+        false
+    }
 }
