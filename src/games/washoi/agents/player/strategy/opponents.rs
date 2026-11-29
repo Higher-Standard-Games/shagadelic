@@ -13,8 +13,10 @@
 use std::collections::HashMap;
 
 use crate::games::washoi::{
-    Observation, Vec3, agents::player::strategy::goals::PickupGoal,
-    hosting::net::protocol::SnapshotEvent, perception::items::ItemNews,
+    Observation, Vec3,
+    agents::player::strategy::goals::{PickupGoal, PickupKind},
+    hosting::net::protocol::SnapshotEvent,
+    perception::items::ItemNews,
 };
 
 const TICK_RATE: u32 = 125;
@@ -35,11 +37,21 @@ struct Take {
     tick: u32,
 }
 
+/// A timed item back with the bot this far from it was the opponent's to
+/// take.
+const UNWATCHED_RANGE: f64 = 600.0;
+/// After an unwatched return, the opponent is believed to have the item
+/// this long after it, unless the bot sees it still there first: 2 s.
+const TIMED_TAKE_TICKS: u32 = 2 * TICK_RATE;
+
 #[derive(Default)]
 pub(in crate::games::washoi) struct Opponents {
     takes: Vec<Take>,
     /// The last take credited to each enemy until it dies, for the mood.
     armed: HashMap<String, u32>,
+    /// Timed takes guessed for the one opponent: the pickup and when the
+    /// guess stands.
+    guessed: Vec<(usize, u32)>,
 }
 
 /// What the bot knows of the scene for one snapshot.
@@ -133,13 +145,74 @@ impl Opponents {
                 }
             }
         }
-        let credited = self.takes[before..]
+        let mut credited: Vec<(String, usize)> = self.takes[before..]
             .iter()
             .map(|take| (take.by.clone(), take.pickup))
             .collect();
+        credited.extend(
+            self.guess_timed_takes(world, scene, items, lone)
+                .into_iter()
+                .map(|id| (lone.unwrap_or_default().to_owned(), id)),
+        );
         self.takes
             .retain(|take| tick.saturating_sub(take.tick) <= HABIT_WINDOW_TICKS);
         credited
+    }
+
+    /// A Duel player assumes the opponent times what the player doesn't
+    /// watch: a major armor or Mega Health back by the bot's own timer, with
+    /// the bot more than 600 away and not seeing it there 2 s later, is
+    /// believed taken by the one opponent. The guess raises the stack
+    /// estimate only; the habit model counts takes known. This departs from
+    /// TypeScript, which credits only takes seen or found. In the user's live
+    /// Duel (2026-11-29) the user took red armor 15 of 15 times, almost all
+    /// unseen, and the bot fought on, its estimate 50 or more short.
+    fn guess_timed_takes(
+        &mut self,
+        world: &Observation,
+        scene: &Scene,
+        items: &ItemNews,
+        lone: Option<&str>,
+    ) -> Vec<usize> {
+        let tick = world.tick;
+        let Some(lone) = lone else {
+            self.guessed.clear();
+            return Vec::new();
+        };
+        let opponent_died = world.events.iter().any(
+            |event| matches!(event, SnapshotEvent::Death { entity_id, .. } if entity_id == lone),
+        );
+        if opponent_died {
+            self.guessed.clear();
+        }
+        self.guessed.retain(|(id, _)| !items.seen_up.contains(id));
+        for &id in &items.returned {
+            let Some((pickup, at)) = scene.pickups.iter().find(|(pickup, _)| pickup.id == id)
+            else {
+                continue;
+            };
+            let timed = match pickup.kind {
+                PickupKind::Armor => pickup.is_major(),
+                PickupKind::Health => pickup.is_major(),
+                _ => false,
+            };
+            let unwatched = scene
+                .position
+                .is_none_or(|me| distance(me, Vec3::new(at[0], at[1], at[2])) > UNWATCHED_RANGE);
+            if timed && unwatched && !opponent_died {
+                self.guessed.push((id, tick + TIMED_TAKE_TICKS));
+            }
+        }
+        let mut due = Vec::new();
+        self.guessed.retain(|&(id, at)| {
+            if at <= tick {
+                due.push(id);
+                false
+            } else {
+                true
+            }
+        });
+        due
     }
 
     fn credit(&mut self, by: &str, pickup: usize, tick: u32) {
@@ -289,6 +362,50 @@ mod tests {
     }
 
     #[test]
+    fn guesses_the_one_opponent_timed_an_unwatched_return() {
+        let pickups = pickups();
+        let far = Scene {
+            own: "bot",
+            position: Some(Vec3::new(0.0, 0.0, 0.0)),
+            allies: &[],
+            opponents: &["foe"],
+            pickups: &pickups,
+        };
+        let at = |tick| Observation {
+            tick,
+            ..Observation::default()
+        };
+        let back = ItemNews {
+            returned: vec![0, 1],
+            ..ItemNews::default()
+        };
+        let none = ItemNews::default();
+        let mut opponents = Opponents::default();
+        assert!(opponents.observe(&at(100), &far, &back).is_empty());
+        assert!(opponents.observe(&at(349), &far, &none).is_empty());
+        // Red armor 2 s on, credited to the foe; ammo is no timed item.
+        assert_eq!(
+            opponents.observe(&at(350), &far, &none),
+            [("foe".to_owned(), 0)]
+        );
+        assert!(opponents.contested().is_empty(), "a guess is no habit");
+        // Seen still there, or watched from close, there is no guess.
+        opponents.observe(&at(400), &far, &back);
+        let seen = ItemNews {
+            seen_up: vec![0],
+            ..ItemNews::default()
+        };
+        opponents.observe(&at(500), &far, &seen);
+        assert!(opponents.observe(&at(700), &far, &none).is_empty());
+        let near = Scene {
+            position: Some(Vec3::new(900.0, 0.0, 0.0)),
+            ..far
+        };
+        opponents.observe(&at(800), &near, &back);
+        assert!(opponents.observe(&at(1100), &far, &none).is_empty());
+    }
+
+    #[test]
     fn credits_an_item_seen_vanishing_to_the_enemy_beside_it_or_found_gone_to_the_one_opponent() {
         let pickups = pickups();
         let scene = Scene {
@@ -313,6 +430,7 @@ mod tests {
         let seen = ItemNews {
             vanished: vec![0],
             found_gone: vec![(0, 5)],
+            ..ItemNews::default()
         };
         opponents.observe(&gone, &scene, &seen);
         assert!(opponents.armed_enemy(12));
@@ -327,6 +445,7 @@ mod tests {
         let found = ItemNews {
             vanished: Vec::new(),
             found_gone: vec![(0, 5), (1, 5)],
+            ..ItemNews::default()
         };
         opponents.observe(&gone, &duel, &found);
         assert_eq!(opponents.takes.len(), 1, "ammo is no major item");

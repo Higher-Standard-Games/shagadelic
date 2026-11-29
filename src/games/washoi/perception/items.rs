@@ -94,6 +94,10 @@ pub(in crate::games::washoi) struct ItemNews {
     pub(in crate::games::washoi) vanished: Vec<usize>,
     /// Major items found gone, with the estimated taken tick.
     pub(in crate::games::washoi) found_gone: Vec<(usize, u32)>,
+    /// Major items whose believed return passed in this update, unseen.
+    pub(in crate::games::washoi) returned: Vec<usize>,
+    /// Major items seen on their spots in this update.
+    pub(in crate::games::washoi) seen_up: Vec<usize>,
 }
 
 /// Believed against true, for the trace alone: no decision reads it.
@@ -270,6 +274,7 @@ impl ItemBeliefs {
                 self.down.remove(&spot.id);
                 if spot.major {
                     self.up_since.insert(spot.id, i64::from(tick));
+                    news.seen_up.push(spot.id);
                 }
             } else if !self.down.contains_key(&spot.id) {
                 self.found_gone(spot, tick, error_ticks, random, &mut news);
@@ -279,7 +284,11 @@ impl ItemBeliefs {
         // A pickup with no spot the bot knows is believed up.
         let mut mask = vec![true; server.len()];
         for spot in spots {
+            let was_down = self.down.contains_key(&spot.id);
             let up = self.believed_up(spot, tick);
+            if was_down && up && spot.major {
+                news.returned.push(spot.id);
+            }
             if let Some(slot) = mask.get_mut(spot.id) {
                 *slot = up;
             }
@@ -551,6 +560,28 @@ mod tests {
         bot.see(&world(7602, [false, true], vec![]));
         let news = bot.see(&world(7606, [false, true], vec![]));
         assert_eq!(news.found_gone.len(), 1);
+    }
+
+    #[test]
+    fn a_return_passing_unseen_is_news_and_a_sighting_too() {
+        let mut bot = Bot::new(1, 0.0);
+        bot.position = Vec3::new(900.0, 0.0, 0.0);
+        bot.see(&world(100, [true, true], vec![]));
+        let news = bot.see(&world(101, [false, true], vec![]));
+        assert!(news.returned.is_empty());
+        assert_eq!(news.seen_up, [] as [usize; 0]);
+        bot.position = AT;
+        assert!(
+            bot.see(&world(7600, [false, true], vec![]))
+                .returned
+                .is_empty()
+        );
+        assert_eq!(bot.see(&world(7601, [false, true], vec![])).returned, [0]);
+        assert!(
+            bot.see(&world(7602, [false, true], vec![]))
+                .returned
+                .is_empty()
+        );
     }
 
     #[test]

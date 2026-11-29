@@ -24,6 +24,10 @@ const PAIN_TIER_RANGE: [(f64, f64); 4] = [(1.0, 20.0), (21.0, 35.0), (36.0, 60.0
 /// `HEALTH_MAX`: overheal bleeds back to it at 1 a second.
 const HEALTH_MAX: f64 = 100.0;
 const TICK_RATE: f64 = 125.0;
+/// Of the armor a hit's pain proves was there unseen, the share believed
+/// left after it: a rocket of 100 into red armor's 100 leaves 34 of the 66
+/// it absorbed.
+const UNSEEN_ARMOR_LEFT: f64 = 0.5;
 
 /// Health over the maximum after the overheal decay from `since` to `tick`.
 fn decayed(health: f64, since: u32, tick: u32) -> f64 {
@@ -126,12 +130,24 @@ impl Estimates {
     ) {
         let enemy = self.get_or_spawn(entity, tick);
         enemy.settle(tick);
+        let before = enemy.health;
         let absorbed = enemy.armor.min(damage * ARMOR_ABSORPTION);
         enemy.armor = (enemy.armor - absorbed).max(0.0);
         enemy.health = (enemy.health - (damage - absorbed)).max(1.0);
         if let Some(&(low, high)) =
             pain_tier.and_then(|tier| PAIN_TIER_RANGE.get(usize::from(tier)))
         {
+            // Pain above the estimate says armor the bot didn't know of took
+            // its share: the hit lands as if it had, and half of what that
+            // armor absorbed is believed left. This departs from TypeScript,
+            // which clamps to the tier's floor and keeps the armor at 0. In
+            // the user's live Duel (2026-11-29) the estimate sat at 61 while
+            // the user held 100 to 300 behind unseen red armor.
+            if enemy.health < low && absorbed < damage * ARMOR_ABSORPTION {
+                let unseen = damage * ARMOR_ABSORPTION - absorbed;
+                enemy.health = (before - damage * (1.0 - ARMOR_ABSORPTION)).max(1.0);
+                enemy.armor += unseen * UNSEEN_ARMOR_LEFT;
+            }
             enemy.health = enemy.health.clamp(low, high);
         }
         enemy.known = tick;
@@ -245,6 +261,24 @@ mod tests {
         armored.hit("foe", 100.0, None, 1);
         let after = armored.of("foe", 1).unwrap();
         assert_eq!((after.health, after.armor), (50.0, 0.0));
+    }
+
+    #[test]
+    fn pain_above_the_estimate_reads_as_unseen_armor() {
+        let mut estimates = Estimates::default();
+        estimates.seen("foe", 0);
+        // A 100 rocket on an enemy believed at 100 and no armor, whose pain
+        // says it has 61 or more: armor took 66 of it.
+        estimates.hit("foe", 100.0, Some(3), 10);
+        let after = estimates.of("foe", 10).unwrap();
+        assert!((after.health - 66.0).abs() < 1e-9);
+        assert!((after.armor - 33.0).abs() < 1e-9);
+        // Pain that agrees with the estimate adds no armor.
+        let mut plain = Estimates::default();
+        plain.seen("foe", 0);
+        plain.hit("foe", 30.0, Some(3), 10);
+        let after = plain.of("foe", 10).unwrap();
+        assert_eq!((after.health, after.armor), (70.0, 0.0));
     }
 
     #[test]
