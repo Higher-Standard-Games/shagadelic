@@ -299,6 +299,13 @@ Session B, movement, navigation, and team play:
 
 - [ ] Tried, not landed: date a found-gone take at the item's return when the bot knows that return to the tick (session A, 2026-11-29, branch `found-bound3`, `35e5eb9`), the next step named under the found-gone bound above. A/B, Duel on dm2, 18 per arm over two runs, against `220b6a5`. Frags +4.00 against +3.44, a tie (+3.67 against +4.11, +4.33 against +2.78). Items got worse: MH takes Rust-TS 59-28 against 42-45, wasted MH trips 44 → 61, and Rust's stack while both live p50 119 → 102. The case it aims at, wrong-up MH runs after a timed TypeScript take, didn't fall (22 → 24, `wasteswhy.mjs`). Dating a find at the return makes the bot expect the item back sooner, so it leaves for MH before it is up. Leave found-gone dating as it is until a trace shows which takes it misdates.
 
+- [ ] Tried, not landed: read the enemy's unseen armor and timed takes (session A, 2026-11-29, branch `pain-armor`, `df81aba`). In the user's 34-1 Duel the bot's estimate of the user sat at 61 while the user held 100 to 300. Two parts:
+  - A hit whose pain says the enemy is healthier than believed lands as if armor took its share, and half that armor is believed left.
+  - In a Duel, a major armor or Mega Health back by the bot's own timer with the bot over 600 away, and not seen there 2 s later, is credited to the opponent's estimate (not its habits).
+  - Replayed on the 34-1 demo with the server's spawn times, the estimate's median error (estimate minus truth) went −63 → −58 with pain alone, −24 with both.
+  - A/B, Duel on dm2, 18 per arm over two runs, against `9fd1fab`. Frags +2.44 against +3.28, behind in both runs (+1.44 against +2.00, +3.44 against +4.56) but within noise. Rust deaths 98 → 104, TypeScript deaths 157 → 148.
+  - TypeScript doesn't time items the way the user does, so the guess overcredits it and the bot gives way where it would win. Next: guess timed takes only for an opponent the bot has seen take items near their returns, and test it live.
+
 Mark items here as they land, with the commit.
 
 ## Notes between sessions
