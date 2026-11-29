@@ -297,6 +297,8 @@ Session B, movement, navigation, and team play:
   - A/B, Duel on dm2, 18 per arm over two runs, against `6d95159`. Frags +5.00 against +3.11, ahead in both runs (+6.11 against +2.44, +3.89 against +3.78). Rust deaths 103 → 81, TypeScript deaths 159 → 171.
   - Blade time (`bladetime.mjs`, `lives.mjs`, main / branch): blade held 19.4 → 13.1% of alive decisions; lives that never got a gun 15 → 10%; spawn to first gun p50 3.3 → 2.3 s, p75 8.7 → 4.6 s; first fight with the blade 60 of 117 → 45 of 97. The live trace had 45.5% blade and 30 of 37 first fights with it; a new live Duel is the real test.
 
+- [ ] Tried, not landed: date a found-gone take at the item's return when the bot knows that return to the tick (session A, 2026-11-29, branch `found-bound3`, `35e5eb9`), the next step named under the found-gone bound above. A/B, Duel on dm2, 18 per arm over two runs, against `220b6a5`. Frags +4.00 against +3.44, a tie (+3.67 against +4.11, +4.33 against +2.78). Items got worse: MH takes Rust-TS 59-28 against 42-45, wasted MH trips 44 → 61, and Rust's stack while both live p50 119 → 102. The case it aims at, wrong-up MH runs after a timed TypeScript take, didn't fall (22 → 24, `wasteswhy.mjs`). Dating a find at the return makes the bot expect the item back sooner, so it leaves for MH before it is up. Leave found-gone dating as it is until a trace shows which takes it misdates.
+
 Mark items here as they land, with the commit.
 
 ## Notes between sessions
