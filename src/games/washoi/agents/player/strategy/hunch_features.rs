@@ -137,7 +137,9 @@ mod tests {
 
     #[test]
     fn builds_one_row_per_candidate_in_schema_order() {
-        assert_eq!(considerations::ALL.len(), 9);
+        // `harmed_ground`, the tenth, is no HUNCH feature: rows read
+        // considerations by name, so it leaves the schema as it is.
+        assert_eq!(considerations::ALL.len(), 10);
         let goals = [pickup(0, PickupKind::Armor, "ra")];
         let me = me(40, 0);
         let context = Context {

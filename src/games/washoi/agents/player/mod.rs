@@ -356,6 +356,8 @@ pub struct BotPlayer {
     match_started: bool,
     match_context: Option<MatchContext>,
     recent_damage: Vec<u32>,
+    /// Where the bot got hurt this match (`strategy::harm`).
+    harm: strategy::harm::HarmMap,
     /// Pickup walks as priced from the last graph node, and where.
     /// Pickups with a walk from where the bot last decided, and the walk
     /// between pickup pairs, which the map fixes.
@@ -478,6 +480,7 @@ impl BotPlayer {
             match_started: false,
             match_context: None,
             recent_damage: Vec::new(),
+            harm: strategy::harm::HarmMap::default(),
             walkable: Vec::new(),
             free_until: None,
             verbose_goals: std::env::var("SHAGADELIC_GOAL_ARBITER")
@@ -1860,6 +1863,18 @@ impl BotPlayer {
                     if self.vitals.health.is_some_and(|before| *health < before) {
                         self.recent_damage.push(world.tick);
                     }
+                    let lost = self
+                        .vitals
+                        .health
+                        .zip(self.vitals.armor)
+                        .map_or(0.0, |(h, a)| {
+                            f64::from(h) + f64::from(a) - f64::from(*health) - f64::from(*armor)
+                        });
+                    if let Some(at) = world.body(&self.entity_id).and_then(|body| body.position)
+                        && !*dead
+                    {
+                        self.harm.hurt(at, lost, world.tick);
+                    }
                     self.vitals = OwnVitals {
                         health: Some(*health),
                         armor: Some(*armor),
@@ -1878,6 +1893,7 @@ impl BotPlayer {
                     let before = self.match_context.as_ref().map(|context| context.phase);
                     if next.restores_items_after(before) {
                         self.match_started = true;
+                        self.harm.reset();
                     }
                     self.schedule_ready(next.phase, now);
                     self.match_context = Some(next);
@@ -2941,6 +2957,7 @@ impl BotPlayer {
             scoreboard_enemies: scoreboard.len(),
             allies: &allies,
             contested: (self.difficulty.match_sense() >= CONTEST_SENSE).then_some(&contested),
+            harm: Some(&self.harm),
         };
         // Pair walks start at a pickup's node, so they need no sight trace,
         // and the map fixes them: work each out once.

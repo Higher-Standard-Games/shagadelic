@@ -14,6 +14,7 @@ use crate::games::washoi::{
         combat::weapons,
         strategy::{
             goals::{PickupGoal, PickupKind},
+            harm::HarmMap,
             items::{self, clamp01},
             weights::Weights,
         },
@@ -90,6 +91,8 @@ pub(in crate::games::washoi) struct Situation<'a> {
     pub(in crate::games::washoi) allies: &'a [(&'a str, Vec3)],
     /// `OpponentModel`: how often an opponent takes each pickup, 0 to 1.
     pub(in crate::games::washoi) contested: Option<&'a HashMap<usize, f64>>,
+    /// Where the bot got hurt this match.
+    pub(in crate::games::washoi) harm: Option<&'a HarmMap>,
 }
 
 /// `ConsiderationContext`. The route cost is injected, in world units, and
@@ -120,7 +123,7 @@ pub(in crate::games::washoi) struct Consideration {
 }
 
 /// `ITEM_CONSIDERATIONS`, in the TypeScript order, which the trace keeps.
-pub(in crate::games::washoi) const ALL: [Consideration; 9] = [
+pub(in crate::games::washoi) const ALL: [Consideration; 10] = [
     Consideration {
         id: "item_value",
         role: Role::Attractor,
@@ -174,6 +177,12 @@ pub(in crate::games::washoi) const ALL: [Consideration; 9] = [
         role: Role::Discount,
         weight: None,
         score: danger,
+    },
+    Consideration {
+        id: "harmed_ground",
+        role: Role::Discount,
+        weight: None,
+        score: harmed_ground,
     },
 ];
 
@@ -444,6 +453,24 @@ pub(in crate::games::washoi) fn danger(context: &Context) -> f64 {
     clamp01(1.0 - danger * (1.0 - clamp01(context.weights.risk_tolerance)))
 }
 
+/// At most this share of a goal's worth goes for ground that keeps hurting.
+const HARM_DISCOUNT: f64 = 0.6;
+/// A stack this high walks into hurtful ground without a care, and from
+/// 100 below it the discount is whole.
+const HARM_STACK_EASY: f64 = 200.0;
+
+/// `harmed_ground` (no TypeScript): a goal where the bot got hurt lately
+/// is worth less the weaker it is (`strategy::harm`). 1 is no harm.
+pub(in crate::games::washoi) fn harmed_ground(context: &Context) -> f64 {
+    let Some(harm) = context.situation.harm else {
+        return 1.0;
+    };
+    let heat = harm.heat(context.goal.position, context.situation.tick);
+    let stack = f64::from(context.me.health) + f64::from(context.me.armor);
+    let weak = clamp01((HARM_STACK_EASY - stack) / 100.0);
+    1.0 - HARM_DISCOUNT * heat * weak
+}
+
 fn distance(a: Vec3, b: Vec3) -> f64 {
     ((a.x - b.x).powi(2) + (a.y - b.y).powi(2) + (a.z - b.z).powi(2)).sqrt()
 }
@@ -599,6 +626,25 @@ pub(in crate::games::washoi) mod tests {
             value(&mega, &blade, &[], 20),
             value(&mega, &dry, &loaded, 20)
         );
+    }
+
+    #[test]
+    fn ground_that_hurt_the_bot_weighs_on_it_while_weak() {
+        let red = pickup(0, PickupKind::Armor, "ra");
+        let mut harm = HarmMap::default();
+        harm.hurt(red.position, 300.0, 0);
+        let at = |health, armor| {
+            harmed_ground(&Context {
+                situation: Situation {
+                    harm: Some(&harm),
+                    ..Situation::default()
+                },
+                ..context(&red, me(health, armor), weights::DEFAULT)
+            })
+        };
+        assert!((at(80, 0) - 0.4).abs() < 1e-9);
+        assert!((at(100, 50) - 0.7).abs() < 1e-9);
+        assert_eq!(at(150, 100), 1.0);
     }
 
     #[test]
