@@ -3,7 +3,7 @@ use std::{
     collections::{BTreeMap, BinaryHeap},
 };
 
-use crate::games::washoi::agents::player::navigation::traversal::Maneuver;
+use crate::games::washoi::agents::player::navigation::traversal::{Jumppad, Maneuver};
 use serde::Deserialize;
 
 use shagger_shared::net::game_state::Vec3;
@@ -81,6 +81,8 @@ pub(in crate::games::washoi) struct Planner {
     maneuvers: Maneuvers,
     /// Every teleporter maneuver's trigger box, min and max.
     teleporters: Vec<([f64; 3], [f64; 3])>,
+    /// Every jump pad maneuver.
+    jumppads: Vec<Jumppad>,
     goals: Vec<PlannedGoal>,
     areas: Areas,
     /// Each learned takeoff with the landing of the same recording, from
@@ -489,6 +491,11 @@ impl Planner {
     /// Every baked teleporter's trigger box, min and max.
     pub(in crate::games::washoi) fn teleporters(&self) -> &[([f64; 3], [f64; 3])] {
         &self.teleporters
+    }
+
+    /// Every baked jump pad.
+    pub(in crate::games::washoi) fn jumppads(&self) -> &[Jumppad] {
+        &self.jumppads
     }
 
     /// The view yaw a teleporter set, when the bot moved from `before` to
@@ -1089,6 +1096,10 @@ impl WalkGraph {
             .values()
             .filter_map(|maneuver| maneuver.teleporter_box())
             .collect();
+        let jumppads = maneuvers
+            .values()
+            .filter_map(|maneuver| maneuver.jumppad())
+            .collect();
         Ok((
             routes,
             Planner {
@@ -1097,6 +1108,7 @@ impl WalkGraph {
                 corners,
                 maneuvers,
                 teleporters,
+                jumppads,
                 goals,
                 areas,
                 learned_pairs,

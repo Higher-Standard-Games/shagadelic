@@ -289,6 +289,8 @@ pub struct BotPlayer {
     /// teleporter maneuver holds the exact view to its landing, but nothing
     /// scripted is left to do, so the landing crouch still applies.
     teleport_fall: bool,
+    /// The landing of the jump pad whose flight the bot is in.
+    pad_flight: Option<[f64; 3]>,
     liquid: LiquidEscape,
     slide: RouteSlide,
     hop: HopChain,
@@ -442,6 +444,7 @@ impl BotPlayer {
             fall_from: None,
             fall_seen: None,
             teleport_fall: false,
+            pad_flight: None,
             liquid: LiquidEscape::default(),
             planner: Planner::new(Difficulty::default().mistake_rate()),
             hunch: None,
@@ -879,6 +882,7 @@ impl BotPlayer {
         self.keep_clear(world, position);
         self.try_tricks(world, position);
         self.chase_hop(world, position);
+        self.steer_pad_flight(world, position);
         self.soften_landing(world, position);
         self.last_jump_held = self.planned_input.buttons & JUMP != 0;
         if self.tracing {
@@ -1322,6 +1326,57 @@ impl BotPlayer {
     /// for drops of 384 to 428, makes a fatal drop of 512 to 556 a crush, and
     /// takes 34 off any ramp damage. TypeScript never crouches to land. The
     /// bot reads only its own height and velocity. A scripted traversal,
+    /// In a jump pad's flight, air control toward its landing. This departs
+    /// from TypeScript, which steers a pad's flight only in the traversal
+    /// that takes it (`TraverseJumppadSequence.ts`). A bot that lands on a
+    /// pad in a fight or on a walk kept steering for the fight or the walk,
+    /// against the flight: in the user's 2026-11-29 Duel demo, the bot
+    /// bounced on `washoi_dm2`'s pad under the Mega Health for up to 9 s,
+    /// falling back onto it each time, under the human's fire from above.
+    /// The landing is the baked maneuver's, not the pad trigger's target,
+    /// which on that pad is right above it (`clearance::pad_under` leaves it
+    /// out for that). Aim and fire go on; jump is let go.
+    fn steer_pad_flight(&mut self, world: &Observation, position: Option<super::super::Vec3>) {
+        let velocity = world.body(&self.entity_id).and_then(|body| body.velocity);
+        let (Some(position), Some(velocity), true) =
+            (position, velocity, self.respawn_at.is_none())
+        else {
+            self.pad_flight = None;
+            return;
+        };
+        if velocity.grounded {
+            self.pad_flight = None;
+            return;
+        }
+        if self.pad_flight.is_none() && velocity.linear.y >= PAD_LAUNCH_SPEED {
+            self.pad_flight = self.navigation.as_deref().and_then(|navigation| {
+                navigation
+                    .jumppads()
+                    .iter()
+                    .find(|pad| {
+                        navigation::near_trigger(position, pad.min, pad.max, PAD_TRIGGER_SLACK)
+                    })
+                    .map(|pad| pad.landing)
+            });
+        }
+        let Some(landing) = self.pad_flight else {
+            return;
+        };
+        // A traversal through the pad steers its own flight.
+        if self.traversal.active() {
+            return;
+        }
+        let (x, z) = (landing[0] - position.x, landing[2] - position.z);
+        let length = x.hypot(z);
+        self.planned_input.direction = if length > PAD_LANDING_RADIUS {
+            [x / length, 0.0, z / length]
+        } else {
+            [0.0; 3]
+        };
+        self.planned_input.buttons &= !JUMP;
+        self.mover = "pad_flight";
+    }
+
     /// ledge slide, hop chain, climb, wall jump, lunge, or swim keeps its own
     /// buttons. A teleport starts the fall again at the exit, as the server
     /// measures it (`FPSMovementSubsystem.ts`, `result.teleported` clears
@@ -3257,6 +3312,12 @@ fn teleported(seen: crate::games::washoi::Vec3, now: crate::games::washoi::Vec3)
 /// A chase hops only when its walk points within about 35 degrees of
 /// where it is already going, so the flight follows the walk.
 const CHASE_HOP_ALIGNMENT: f64 = 0.82;
+/// Near a jump pad's trigger, rising at `PAD_LAUNCH_SPEED`, faster than
+/// any jump, a bot is in that pad's flight.
+const PAD_TRIGGER_SLACK: f64 = 64.0;
+/// Within this of the landing across, the flight lets go of the keys.
+const PAD_LANDING_RADIUS: f64 = 16.0;
+
 /// Below this speed a strafe hop is not worth its flight.
 const STRAFE_HOP_MIN_SPEED: f64 = 200.0;
 /// A hop from flat ground flies about this long (`JUMP_VELOCITY` 320,
@@ -3424,6 +3485,62 @@ mod tests {
         assert!(!step(&mut bot, 56.0, true, 0.0));
         assert!(!step(&mut bot, -60.0, false, -500.0));
         assert!(!step(&mut bot, -170.0, false, -700.0));
+    }
+
+    /// Launched off a pad in a fight, the bot steers for the pad's landing
+    /// until it is down, not for the fight's strafe.
+    #[test]
+    fn a_pad_flight_steers_for_its_landing() {
+        use crate::games::washoi::{Vec3, observation::Body};
+        use shagger_shared::net::game_state::Velocity;
+        let navigation: WashoiNavigation = serde_json::from_str(
+            r#"{"map":"test","graph":{
+                "bsp_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                "nodes":[[16,32,-912],[16,235,-656]],
+                "edges":[], "entries":[0],"goals":[1],
+                "maneuvers":[
+                    [0,1,{"kind":"jumppad","min":[-48,0,-976],"max":[80,16,-848],"landing":[16,235,-656]}]
+                ]
+            }}"#,
+        )
+        .unwrap();
+        let mut bot = BotPlayer::new("bot".into()).with_navigation(Arc::new(navigation));
+        bot.entity_id = "me".into();
+        bot.respawn_at = None;
+        let step = |bot: &mut BotPlayer, at: Vec3, rising: f64, grounded: bool| {
+            let world = Observation {
+                bodies: vec![(
+                    "me".into(),
+                    Body {
+                        position: Some(at),
+                        velocity: Some(Velocity {
+                            linear: Vec3::new(0.0, rising, 0.0),
+                            grounded,
+                            ..Velocity::default()
+                        }),
+                    },
+                )],
+                ..Observation::default()
+            };
+            // The fight's strafe, away from the landing.
+            bot.planned_input.direction = [0.0, 0.0, -1.0];
+            bot.planned_input.buttons = JUMP;
+            bot.steer_pad_flight(&world, Some(at));
+            bot.planned_input
+        };
+        // Rising off the pad: toward the landing at +z, jump let go.
+        let input = step(&mut bot, Vec3::new(16.0, 60.0, -900.0), 600.0, false);
+        assert!(input.direction[2] > 0.99, "{:?}", input.direction);
+        assert_eq!(input.buttons & JUMP, 0);
+        // Still in the flight up high, falling.
+        let input = step(&mut bot, Vec3::new(16.0, 300.0, -800.0), -100.0, false);
+        assert!(input.direction[2] > 0.99);
+        // Down: the fight steers again.
+        let input = step(&mut bot, Vec3::new(16.0, 235.0, -660.0), 0.0, true);
+        assert_eq!(input.direction, [0.0, 0.0, -1.0]);
+        // A jump elsewhere is no pad flight.
+        let input = step(&mut bot, Vec3::new(500.0, 60.0, 0.0), 300.0, false);
+        assert_eq!(input.direction, [0.0, 0.0, -1.0]);
     }
 
     /// Run speed needs sprint with forward alone: a move 30 degrees off the

@@ -62,6 +62,14 @@ impl Maneuver {
         }
     }
 
+    /// A jump pad's trigger box, min and max, and where it lands.
+    pub(in crate::games::washoi) fn jumppad(self) -> Option<Jumppad> {
+        match self {
+            Self::Jumppad { min, max, landing } => Some(Jumppad { min, max, landing }),
+            _ => None,
+        }
+    }
+
     /// A teleporter's exit origin and the view yaw it sets.
     pub(in crate::games::washoi) fn teleport_exit(self) -> Option<([f64; 3], f64)> {
         match self {
@@ -277,6 +285,14 @@ fn bearing(from: Vec3, to: [f64; 3], fallback: f64) -> f64 {
 fn near(position: Vec3, target: [f64; 3], horizontal: f64, vertical: f64) -> bool {
     (target[0] - position.x).hypot(target[2] - position.z) <= horizontal
         && (target[1] - position.y).abs() <= vertical
+}
+
+/// A baked jump pad: its trigger box and its landing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::games::washoi) struct Jumppad {
+    pub(in crate::games::washoi) min: [f64; 3],
+    pub(in crate::games::washoi) max: [f64; 3],
+    pub(in crate::games::washoi) landing: [f64; 3],
 }
 
 pub(in crate::games::washoi) fn near_trigger(

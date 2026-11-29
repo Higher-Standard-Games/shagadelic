@@ -10,6 +10,7 @@ pub(in crate::games::washoi) mod rollout;
 mod route_line;
 pub(in crate::games::washoi) mod slide;
 mod traversal;
+pub(in crate::games::washoi) use traversal::{Jumppad, near_trigger};
 pub(in crate::games::washoi) mod tricks;
 pub(in crate::games::washoi) mod unstick;
 
@@ -408,6 +409,13 @@ impl WashoiNavigation {
         self.planner
             .as_ref()
             .map_or(&[], |planner| planner.teleporters())
+    }
+
+    /// Every baked jump pad.
+    pub(in crate::games::washoi) fn jumppads(&self) -> &[Jumppad] {
+        self.planner
+            .as_ref()
+            .map_or(&[], |planner| planner.jumppads())
     }
 
     pub(in crate::games::washoi) fn nodes(&self) -> &[[f64; 3]] {
