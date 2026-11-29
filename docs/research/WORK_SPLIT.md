@@ -278,6 +278,14 @@ Session B, movement, navigation, and team play:
   - The user's second demo (2026-11-28, against a blade-heavy bot) doesn't repeat most bands: voltaic p50 561, riot gun 1044, electrobolt 309. Only the mild rocket back-off at 300 to 600 (−25 u/s) recurs.
   - Landed for the frag and death gain. The bands are weak likeness evidence; refit them when more human demos come in.
 
+- [x] Jump pad flights (session B, 2026-11-29, branch `pad-flight`, `45177b2`). This departs from TypeScript, which steers a pad's flight only in the traversal that takes it (`TraverseJumppadSequence.ts`). A bot thrown by a baked jump pad in a fight or on a walk steers for the maneuver's landing until it is down. Aim and fire go on, and jump is let go. On `washoi_dm2`'s pad under the Mega Health, the trigger's target is right above it, so the older pad ride (`clearance::pad_under`) leaves it out. A bot landing on it in a fight kept strafing against the flight, fell back and was thrown again. In the user's 2026-11-29 Duel demo the bot bounced there for up to 9 s under fire from above: 30 launches, 18 of them relaunches within 2.5 s (`pads.mjs`).
+  - A/B against `cb0e8ac`, Duel on dm2, 18 per arm over two runs:
+    - Frags +4.39 (15-2-1) against +3.72 (13-5); ahead in both runs (+4.33 against +4.22, +4.44 against +3.22), within noise.
+    - Pad launches 59 against 145; relaunches within 2.5 s 4 against 57; longest bounce chain 2 against 7. Time in the pad column 187 s against 331 s.
+    - Rust Mega Health takes within 3 s of a spawn 13 against 10.
+    - Damage within 900 of the enemy, a minute: dealt 310 against 334, taken 319 against 334.
+    - Decision time p50 about 290 µs for both arms alike, against about 150 in earlier benches of the same builds: another program was using the CPU throughout.
+
 - [x] Enemy estimate overheal decay (session A, 2026-11-27, `ab2134b`). This departs from TypeScript `MatchRead`, which keeps overheal. Health over 100 in the estimate bleeds 1 a second, as the server's does (`PickupSystem.ts`, `decayOverheal`), and armor stays. A hit or a credited take lands on the decayed health. Before this, an enemy credited with a Mega Health read 200 for the rest of its life, which held back the fade's and the arbiter's stack checks.
   - A/B, Duel on dm2, 18 per arm over two runs, against `df51017`, together with the found-gone bound below (branch `perception-pair`). Frags +2.50 ± 2.24 (11-4) against +0.39 ± 2.27 (8-9), ahead in both runs (+1.00 against +0.78, +4.00 against 0.00) but within noise. Rust deaths 115 → 104, TypeScript deaths 121 → 147. Items held: all armor 166-138 against 175-122, RA 69-21 against 66-24, MH 54-34 against 55-33. Wasted trips: RA 37 → 31, YA 23 → 33, MH 67 → 60. Rust's stack while both live, p50 108 → 110.
   - Landed alone, because the bound made its own target worse (below). The frag lead can't be split between the two; the decay lands because it matches the server's rule.
