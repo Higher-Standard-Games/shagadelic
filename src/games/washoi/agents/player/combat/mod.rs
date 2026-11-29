@@ -779,6 +779,11 @@ impl Combat {
     }
 
     /// An enemy was heard or seen taking a pickup: credit what it grants.
+    /// Pain has shown enemy armor the bot never saw taken.
+    pub(in crate::games::washoi) fn suspects_unseen_takes(&self) -> bool {
+        self.estimates.suspects_unseen_takes()
+    }
+
     pub(in crate::games::washoi) fn credit_pickup(
         &mut self,
         entity: &str,

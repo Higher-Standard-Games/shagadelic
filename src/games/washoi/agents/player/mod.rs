@@ -2783,6 +2783,7 @@ impl BotPlayer {
                 allies: &allies,
                 opponents: &opponents,
                 pickups: &pickups,
+                suspects_unseen_takes: self.combat.suspects_unseen_takes(),
             },
             &self.item_news,
         );

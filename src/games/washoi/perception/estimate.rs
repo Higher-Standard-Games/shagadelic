@@ -28,6 +28,8 @@ const TICK_RATE: f64 = 125.0;
 /// left after it: a rocket of 100 into red armor's 100 leaves 34 of the 66
 /// it absorbed.
 const UNSEEN_ARMOR_LEFT: f64 = 0.5;
+/// Hits proving unseen armor before the bot suspects its enemies time items.
+const UNSEEN_ARMOR_PROOF: u32 = 2;
 
 /// Health over the maximum after the overheal decay from `since` to `tick`.
 fn decayed(health: f64, since: u32, tick: u32) -> f64 {
@@ -76,6 +78,8 @@ impl Enemy {
 #[derive(Default)]
 pub(in crate::games::washoi) struct Estimates {
     enemies: Vec<Enemy>,
+    /// Hits whose pain proved armor the bot hadn't seen taken.
+    unseen_armor: u32,
 }
 
 impl Estimates {
@@ -131,6 +135,7 @@ impl Estimates {
         let enemy = self.get_or_spawn(entity, tick);
         enemy.settle(tick);
         let before = enemy.health;
+        let mut proved = false;
         let absorbed = enemy.armor.min(damage * ARMOR_ABSORPTION);
         enemy.armor = (enemy.armor - absorbed).max(0.0);
         enemy.health = (enemy.health - (damage - absorbed)).max(1.0);
@@ -147,10 +152,14 @@ impl Estimates {
                 let unseen = damage * ARMOR_ABSORPTION - absorbed;
                 enemy.health = (before - damage * (1.0 - ARMOR_ABSORPTION)).max(1.0);
                 enemy.armor += unseen * UNSEEN_ARMOR_LEFT;
+                proved = true;
             }
             enemy.health = enemy.health.clamp(low, high);
         }
         enemy.known = tick;
+        if proved {
+            self.unseen_armor += 1;
+        }
     }
 
     /// `applyPickup`: an enemy took an item, so its health or armor is at
@@ -166,6 +175,12 @@ impl Estimates {
         let (health, armor) = grant(enemy.health, enemy.armor);
         enemy.health = enemy.health.max(health);
         enemy.armor = enemy.armor.max(armor);
+    }
+
+    /// Pain has twice shown armor the bot never saw taken: its enemies take
+    /// items out of its sight.
+    pub(in crate::games::washoi) fn suspects_unseen_takes(&self) -> bool {
+        self.unseen_armor >= UNSEEN_ARMOR_PROOF
     }
 
     /// How many enemies the bot has met and believes alive, of those still
@@ -279,6 +294,12 @@ mod tests {
         plain.hit("foe", 30.0, Some(3), 10);
         let after = plain.of("foe", 10).unwrap();
         assert_eq!((after.health, after.armor), (70.0, 0.0));
+        assert!(!estimates.suspects_unseen_takes() && !plain.suspects_unseen_takes());
+        estimates.seen("foe", 20);
+        estimates.died("foe");
+        estimates.seen("foe", 30);
+        estimates.hit("foe", 100.0, Some(3), 40);
+        assert!(estimates.suspects_unseen_takes());
     }
 
     #[test]

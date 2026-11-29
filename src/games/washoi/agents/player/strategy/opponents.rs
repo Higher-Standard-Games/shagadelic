@@ -63,6 +63,9 @@ pub(in crate::games::washoi) struct Scene<'a> {
     /// Opponents on the scoreboard, by entity.
     pub(in crate::games::washoi) opponents: &'a [&'a str],
     pub(in crate::games::washoi) pickups: &'a [(PickupGoal, [f64; 3])],
+    /// The bot has proof its enemies take items it doesn't see, so it
+    /// guesses their timed takes.
+    pub(in crate::games::washoi) suspects_unseen_takes: bool,
 }
 
 impl Opponents {
@@ -162,7 +165,8 @@ impl Opponents {
     /// A Duel player assumes the opponent times what the player doesn't
     /// watch: a major armor or Mega Health back by the bot's own timer, with
     /// the bot more than 600 away and not seeing it there 2 s later, is
-    /// believed taken by the one opponent. The guess raises the stack
+    /// believed taken by the one opponent, once pain has shown the bot armor it
+    /// never saw taken (`Estimates::suspects_unseen_takes`). The guess raises the stack
     /// estimate only; the habit model counts takes known. This departs from
     /// TypeScript, which credits only takes seen or found. In the user's live
     /// Duel (2026-11-29) the user took red armor 15 of 15 times, almost all
@@ -175,7 +179,7 @@ impl Opponents {
         lone: Option<&str>,
     ) -> Vec<usize> {
         let tick = world.tick;
-        let Some(lone) = lone else {
+        let Some(lone) = lone.filter(|_| scene.suspects_unseen_takes) else {
             self.guessed.clear();
             return Vec::new();
         };
@@ -315,6 +319,7 @@ mod tests {
             allies: &["mate"],
             opponents: &["foe"],
             pickups: &pickups,
+            suspects_unseen_takes: true,
         };
         let none = ItemNews::default();
         let mut opponents = Opponents::default();
@@ -370,6 +375,7 @@ mod tests {
             allies: &[],
             opponents: &["foe"],
             pickups: &pickups,
+            suspects_unseen_takes: true,
         };
         let at = |tick| Observation {
             tick,
@@ -414,6 +420,7 @@ mod tests {
             allies: &[],
             opponents: &["foe", "other"],
             pickups: &pickups,
+            suspects_unseen_takes: true,
         };
         let mut opponents = Opponents::default();
         let mut gone = Observation {
