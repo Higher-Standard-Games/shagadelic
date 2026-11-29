@@ -67,7 +67,11 @@ impl Me<'_> {
     pub(in crate::games::washoi) fn armed(&self) -> bool {
         self.weapons.is_empty()
             || self.weapons.iter().any(|weapon| {
-                weapon != MELEE_WEAPON && self.held(weapon).is_none_or(|ammo| ammo >= MIN_ROUNDS)
+                weapon != MELEE_WEAPON
+                    && self.held(weapon).is_none_or(|ammo| {
+                        ammo >= MIN_ROUNDS
+                            || ammo * weapons::profile_of(weapon).damage_per_hit >= ARMED_DAMAGE
+                    })
             })
     }
 }
@@ -198,6 +202,11 @@ const UNARMED_STACK_SCALE: f64 = 0.5;
 /// `StateMachineBrain._territoryPoint`: a gun with fewer rounds is as good
 /// as empty.
 const MIN_ROUNDS: f64 = 3.0;
+/// Fewer rounds still arm the bot when they hit this hard together: two
+/// electrobolt shots or two rockets. In the user's live Duel (2026-11-29) a
+/// bot with two electrobolt shots went for the voltaic in the MH pit as if
+/// it held only the blade.
+const ARMED_DAMAGE: f64 = 150.0;
 
 /// `ItemValue`: what this bot gains from the item now, computed from the
 /// grant rules, so overcap waste scores nothing. Major items take the
@@ -578,6 +587,12 @@ pub(in crate::games::washoi) mod tests {
             assert!(value(&rl, weapons, ammo, 100) > value(&red, weapons, ammo, 100));
             assert!(value(&rl, weapons, ammo, 100) > value(&mega, weapons, ammo, 100));
         }
+        // Two electrobolt shots are a gun; one is not.
+        let bolt = [String::from("blade"), String::from("electrobolt")];
+        let two = [(String::from("electrobolt"), 2.0)];
+        let one = [(String::from("electrobolt"), 1.0)];
+        assert!(value(&red, &bolt, &two, 100) > value(&red, &blade, &[], 100));
+        assert_eq!(value(&red, &bolt, &one, 100), value(&red, &blade, &[], 100));
         // Armed, red armor comes first again; dying, health keeps its pull.
         assert!(value(&red, &dry, &loaded, 100) > value(&red, &blade, &[], 100));
         assert_eq!(
