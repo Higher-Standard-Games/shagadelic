@@ -52,11 +52,10 @@ report parity.
   guarding, escorting, planting, and defusing in Search & Destroy. Goal
   arbitration across pickups, orders, hunts, and ground. Team callouts by
   location name, and chat lines with personalities.
-- **Social agents.** `src/social/`: people at an evening, for embedded games.
-  Needs, places and deeds are data. People see through the game's walls,
-  remember and gossip, book places, get jealous, and choose by the arbiter
-  pattern with a HUNCH row for every candidate. Alex's Afterparty is the
-  first user.
+- **NPC tools.** `src/npc/`: senses through the game's walls, drives,
+  place bookings, fading knowledge and gossip, and an arbiter with
+  commitment and an optional HUNCH model, for any game's characters. The
+  characters themselves stay in each game.
 - **HUNCH.** A small learned policy that scores the same candidates the goal
   arbiter weighs, trained offline from human demos, and run in shadow or live
   beside the rule. See [HUNCH](#hunch) below.
