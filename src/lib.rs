@@ -2,6 +2,7 @@
 
 pub mod hunch;
 pub mod runtime;
+pub mod social;
 
 #[cfg(feature = "washoi")]
 pub mod games;
