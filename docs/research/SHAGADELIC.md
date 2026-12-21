@@ -26,7 +26,7 @@ The current milestone is an **opt-in, playable Washoi bot service**. The bundled
 | Rollout | Ratings and match reports | Planned | Rust bot matches run unrated on the integration branches. Rating identity and match report parity are required before enabling rated play. |
 | Extensibility | Additional games and protocol adapters | Planned | The embeddable session boundary has tests. Washoi is the only real integration, and the generic protocol adapter interface remains a design sketch. |
 | Extensibility | Transport-independent Washoi decisions | Tested | The brain reads typed observations on a simulation clock and returns typed controls. Observation is separate from budgeted decisions. A reference trace replays synchronously and through the hosted session, including a burst under a zero decision budget. Hosted bots fight live, and a private lobby Duel admits and shuts down. |
-| Extensibility | `npc`: tools for any game's non-player characters | Tested | Game-independent, in `src/npc/`: senses through the game's walls, data-driven drives and pull terms, place bookings, fading knowledge that weakens when retold, and an arbiter with commitment, urgency and an optional HUNCH model for any goal type. Games keep their characters, goals and rules. Alex's Afterparty builds its party guests on these in its own repository. |
+| Extensibility | `npc`: tools for any game's non-player characters | Tested | Game-independent, in `src/npc/`: senses through the game's walls, data-driven drives and pull terms, place bookings, fading knowledge that weakens when retold, and an arbiter with commitment, urgency and an optional HUNCH model for any goal type. Games keep their characters, goals and rules in their own code. |
 | Decisions | HUNCH through the `npc` arbiter | Tested | A game's candidates carry rows in its own schema. Shadow leaves the choice identical to off; on decides among the same candidates; an urgent candidate beats the model. `Thought::episode` turns a decision into a training episode from a rule, human or designer label. |
 | Decisions | HUNCH learned tactic and position scoring | Research proposal | First experiment targets Washoi Duel. Capture decision traces during brain separation, then train offline and compare with the current rule in replay and private matches. |
 
@@ -173,7 +173,7 @@ Keep the current Washoi files and TypeScript generation tools usable. Prototype 
 
 ## NPC tools
 
-`src/npc/` holds what most games' non-player characters need, without deciding what those characters are. It came out of Alex's Afterparty's party guests, whose minds, goals, partners and orders stay in that game.
+`src/npc/` holds what most games' non-player characters need, without deciding what those characters are. A game's own characters, goals and orders stay in that game.
 
 - **`Senses`:** a view cone, an all-round awareness radius and hearing range, with line of sight from the game's `World`.
 - **`Drives`:** levels from 0 to 1 that rise at data-driven rates set by named traits and ease under conditions the game reports. `Term`s turn drives and traits into a reason to act.

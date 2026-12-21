@@ -6,7 +6,7 @@
 //! commitment and an optional HUNCH model ([`Arbiter`]).
 //!
 //! What the characters are, their goals and what they do with all this
-//! stays in the game. Alex's Afterparty builds its party guests on these.
+//! stays in the game.
 
 mod arbiter;
 mod bookings;
